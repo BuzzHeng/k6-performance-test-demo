@@ -1,80 +1,99 @@
-# K6 Performance Testing Framework
+# K6 Performance Testing
+
+## Overview
+Simple K6 Performance testing setup:
+- Tests live in `tests/`
+- Profiles and thresholds in `utils/options.js`
+- HTML/JSON/TXT reports via `utils/summary.js` (Singapore time in title)
+- Reports written to `summaries/` (you are committing this folder)
 
 ## Project Structure
 ```
 k6-performance-demo/
-├─ tests/           # API test scripts (CRUD, login, etc.)
-├─ utils/           # Shared options and summary helpers
-├─ summaries/       # Generated HTML, JSON, and TXT reports
+├─ tests/
+│  ├─ crud.js
+│  └─ login.js
+├─ utils/
+│  ├─ options.js
+│  └─ summary.js
+├─ summaries/        # generated reports (kept in repo for samples)
 ├─ README.md
 ```
 
-- `tests/` contains individual test scripts.
-- `utils/options.js` defines scenarios (smoke, load, stress) and thresholds.
-- `utils/summary.js` generates HTML, JSON, and TXT reports in Singapore time.
-- `summaries/` stores generated reports.
+## Requirements
+- k6 installed on the machine (no other dependencies)
 
-## Running Tests
-Scenarios are selected using the `SCENARIO` environment variable.  
+## Run
+Scenarios are selected with `SCENARIO`. `TEST_NAME` controls report filename prefix.
 
-Windows (CMD):
+Windows (CMD)
 ```cmd
-set SCENARIO=smoke && k6 run tests\crud.js
+set SCENARIO=smoke && set TEST_NAME=crud  && k6 run tests\crud.js
+set SCENARIO=smoke && set TEST_NAME=login && k6 run tests\login.js
 ```
 
-Linux / macOS:
+Linux / macOS
 ```bash
-SCENARIO=smoke k6 run tests/crud.js
+SCENARIO=smoke TEST_NAME=crud  k6 run tests/crud.js
+SCENARIO=smoke TEST_NAME=login k6 run tests/login.js
 ```
 
-Available scenarios:
-- `smoke` – short validation run
-- `load` – sustained traffic with tighter thresholds
-- `stress` – spike or stress conditions
+Other examples
+```bash
+# load with tighter p95
+SCENARIO=load P95=600 TEST_NAME=crud k6 run tests/crud.js
+
+# stress with lower rate on laptop
+SCENARIO=stress RATE=60 TEST_NAME=crud k6 run tests/crud.js
+```
+
+## Scenarios
+Defined in `utils/options.js`.
+- `smoke`: quick health check, loose thresholds
+- `load`: ramping VUs, stricter thresholds, p95 target configurable by `P95`
+- `stress`: constant arrival rate, exploratory; tune with `RATE`, `PRE_VUS`, `DURATION`
 
 ## Thresholds
-Each scenario applies different thresholds to reflect realistic SLAs/SLOs.
-
-Example from `utils/options.js`:
+Example (from `options.js`):
 ```js
 thresholds: {
-  http_req_failed: ['rate<0.05'],          // < 5% errors allowed
-  http_req_duration: ['p(95)<800'],        // 95% of requests under 800ms
-},
+  http_req_failed:   ['rate<0.05'],   // < 5% errors
+  http_req_duration: ['p(95)<800'],   // 95% under 800 ms
+}
 ```
-
-- Smoke: loose thresholds (quick validation)
-- Load: tighter thresholds (stable performance)
-- Stress: strict thresholds (system under pressure)
+Typical practice:
+- Smoke: loose thresholds (validate availability)
+- Load: tighter thresholds (validate SLOs)
+- Stress: tolerant thresholds (observe failure modes)
 
 ## Reports
-Each run generates:
-- `summaries/<test>-<scenario>-report.html`  
-- `summaries/<test>-<scenario>-summary.json`  
-- `summaries/<test>-<scenario>-summary.txt`
+Each run generates (filenames without timestamp):
+```
+summaries/<test>-<scenario>-report.html
+summaries/<test>-<scenario>-summary.json
+summaries/<test>-<scenario>-summary.txt
+```
+Open the HTML file in a browser. Running the same test+scenario overwrites previous files.
 
-Open the HTML report in a browser for detailed metrics and charts.
+## Tags
+Attached automatically for filtering/reporting:
+- `profile` = smoke | load | stress
+- `test_type` = same as profile
+- `test_name` = from TEST_NAME (e.g., crud, login)
+- plus any `staticTags` from test files (e.g., suite, service, workload)
 
-## Example Test (CRUD)
-```js
-import http from 'k6/http';
-import { check } from 'k6';
-import { buildOptions } from '../utils/options.js';
-import { generateSummary } from '../utils/summary.js';
-
-export const options = buildOptions();
-
-export default function () {
-  let res = http.get('https://jsonplaceholder.typicode.com/posts/1');
-  check(res, { 'status is 200': (r) => r.status === 200 });
-}
-
-export function handleSummary(data) {
-  return generateSummary(__ENV.TEST_NAME || 'crud', data);
-}
+## Extending
+1) Copy an existing file in `tests/` (e.g., `crud.js` → `checkout.js`).  
+2) Change the HTTP requests only; keep imports and `handleSummary`.  
+3) Run with any scenario:
+```bash
+SCENARIO=smoke TEST_NAME=checkout k6 run tests/checkout.js
 ```
 
-## Design Notes
-- Tests are independent of scenarios. The same test can run as smoke, load, or stress.
-- Reports are standardized with filenames based on `SCENARIO`.
-- No machine-specific scripts are required; environment variables control execution.
+## Environment Variables (optional)
+- `TEST_NAME`   report base name (default per test)
+- `BASE_URL`    target base URL
+- `AUTH_TOKEN`  bearer token (added when present)
+- `PACE_MS`     think time per iteration
+- `P95`         load scenario latency threshold
+- `VUS` `DURATION` `RATE` `PRE_VUS`  override scenario parameters
